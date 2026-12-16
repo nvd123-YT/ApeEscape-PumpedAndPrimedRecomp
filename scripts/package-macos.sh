@@ -44,12 +44,11 @@ if [ -z "$sdl_source" ] || [ ! -f "$sdl_source" ]; then
   echo "SDL2 library ($sdl_name) not found. Set SDL2_PREFIX to the SDL2 install folder." >&2
   exit 1
 fi
-case "$(otool -L "$sdl_source" 2>/dev/null | head -1)" in
-  *sdl2-compat*)
-    echo "$sdl_source is the Homebrew sdl2-compat shim, which needs SDL3 at runtime and fails on Macs without it." >&2
-    echo "Build real SDL2 2.32.x from https://github.com/libsdl-org/SDL/releases and set SDL2_PREFIX to that install folder." >&2
-    exit 1 ;;
-esac
+if otool -L "$sdl_source" 2>/dev/null | grep -q 'sdl2-compat'; then
+  echo "$sdl_source is the Homebrew sdl2-compat shim, which needs SDL3 at runtime and fails on Macs without it." >&2
+  echo "Build real SDL2 2.32.x from https://github.com/libsdl-org/SDL/releases and set SDL2_PREFIX to that install folder." >&2
+  exit 1
+fi
 echo "Bundling SDL2: $sdl_source"
 cp -L "$sdl_source" "$game/$sdl_name"
 install_name_tool -change "$sdl_load" "@executable_path/$sdl_name" "$game/ps2run"
