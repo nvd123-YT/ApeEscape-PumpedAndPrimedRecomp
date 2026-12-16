@@ -343,14 +343,30 @@ jobs:
           mkdir -p "$TEMP/desktop-source"
           tar -xzf "$TEMP/desktop-input/apepumped-desktop-input.tar.gz" -C "$TEMP/desktop-source"
 
-      - name: Build native runner with portable llvm-mingw
+      - name: Build native runner with llvm-mingw
         shell: bash
         run: |
           set -euo pipefail
           TEMP="$(cygpath -u "$RUNNER_TEMP")"
           src="$TEMP/desktop-source/ps2-native-recomp"
           cd "$src"
-          bash scripts/setup.sh --native-only
+          mkdir -p tools/portable
+          curl -fsSL "https://github.com/mstorsjo/llvm-mingw/releases/download/20260908/llvm-mingw-20260908-ucrt-x86_64.zip" -o "$TEMP/llvm-mingw.zip"
+          echo "1bcf74d06b724aeecaa6412ca85f5b26fb1da770e7cdcefa9263c9c5c3ad34b6  $TEMP/llvm-mingw.zip" | sha256sum -c -
+          unzip -q "$TEMP/llvm-mingw.zip" -d "$src/tools/portable"
+          mv "$src/tools/portable/llvm-mingw-20260908-ucrt-x86_64" "$src/tools/portable/llvm-mingw"
+          export PATH="$src/tools/portable/llvm-mingw/bin:$PATH"
+          if ! command -v ninja >/dev/null 2>&1; then
+            curl -fsSL "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip" -o "$TEMP/ninja.zip"
+            echo "07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65  $TEMP/ninja.zip" | sha256sum -c -
+            mkdir -p "$src/tools/portable/ninja"
+            unzip -q "$TEMP/ninja.zip" -d "$src/tools/portable/ninja"
+            export PATH="$src/tools/portable/ninja:$PATH"
+          fi
+          sh scripts/fetch_wgpu.sh
+          sh scripts/fetch_sdl2.sh
+          test -f third_party/wgpu-native/lib/libwgpu_native.a
+          test -f third_party/sdl2/lib/libSDL2.dll.a
           . scripts/cxx.sh
           build="$src/build/native-apepumped"
           cmake -S "$src" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release "${cxx_flags[@]}" \
