@@ -38,7 +38,7 @@ The launcher asks for your ISO the first time and remembers it. Saves, quick sta
 
 ## Build from source
 
-Requirements: Bash 4+, Git, CMake, Ninja, Python 3, a C++20 compiler and SDL2 (`brew install bash cmake ninja sdl2` on macOS; `libsdl2-dev` on Linux). The build script fetches the pinned toolkit, applies `patches/0001-esc-pause-menu.patch`, runs the recompiler and packages the app.
+Requirements: Bash 4+, Git, CMake, Ninja, Python 3, a C++20 compiler and real SDL2 2.32.x (`libsdl2-dev` on Linux; on macOS, build SDL2 from the [libsdl.org release](https://github.com/libsdl-org/SDL/releases/tag/release-2.32.10) and set `SDL2_PREFIX` to that install folder, because Homebrew's `sdl2` is now the `sdl2-compat` shim that needs SDL3 at run time). The build script fetches the pinned toolkit, applies `patches/0001-esc-pause-menu.patch`, runs the recompiler and packages the app.
 
 ```bash
 bash scripts/build-local.sh "/path/to/Ape Escape - Pumped & Primed (USA).iso"

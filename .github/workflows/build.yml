@@ -263,7 +263,21 @@ jobs:
 
       - name: Install native macOS dependencies
         shell: bash
-        run: brew install cmake ninja sdl2
+        run: brew install cmake ninja
+
+      - name: Build real SDL2 from source
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz" -o "$RUNNER_TEMP/SDL2-2.32.10.tar.gz"
+          echo "5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165  $RUNNER_TEMP/SDL2-2.32.10.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/SDL2-2.32.10.tar.gz" -C "$RUNNER_TEMP"
+          cmake -S "$RUNNER_TEMP/SDL2-2.32.10" -B "$RUNNER_TEMP/sdl2-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl2" \
+            -DSDL_TEST=OFF -DSDL_STATIC=OFF
+          cmake --build "$RUNNER_TEMP/sdl2-build" --parallel 3
+          cmake --install "$RUNNER_TEMP/sdl2-build"
+          test -f "$RUNNER_TEMP/sdl2/lib/libSDL2-2.0.0.dylib"
 
       - name: Unpack native inputs
         shell: bash
@@ -281,7 +295,7 @@ jobs:
           build="$src/build/native-apepumped"
           cmake -S "$src" -B "$build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DSDL2_DIR="$(brew --prefix sdl2)/lib/cmake/SDL2" \
+            -DSDL2_DIR="$RUNNER_TEMP/sdl2/lib/cmake/SDL2" \
             -DPS2_GENERATED="$src/generated/apepumped" \
             -DPS2_WGPU_DIR="$src/third_party/wgpu-native" \
             -DPS2_REQUIRE_SDL2=ON
@@ -293,7 +307,7 @@ jobs:
         run: |
           set -euo pipefail
           src="$RUNNER_TEMP/desktop-source/ps2-native-recomp"
-          bash "$GITHUB_WORKSPACE/scripts/package-macos.sh" "$src" "$src/build/native-apepumped" "$RUNNER_TEMP/dist" apepumped
+          SDL2_PREFIX="$RUNNER_TEMP/sdl2" bash "$GITHUB_WORKSPACE/scripts/package-macos.sh" "$src" "$src/build/native-apepumped" "$RUNNER_TEMP/dist" apepumped
           app="$RUNNER_TEMP/dist/Ape Escape Pumped and Primed.app"
           test -x "$app/Contents/MacOS/ApeEscapePumpedAndPrimed"
           test -x "$app/Contents/Resources/Game/ps2run"
