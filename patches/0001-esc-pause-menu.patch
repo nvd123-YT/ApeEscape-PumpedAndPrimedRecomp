@@ -1,0 +1,90 @@
+diff --git a/host/keymap.cpp b/host/keymap.cpp
+index 4e5a7fd..79d29be 100644
+--- a/host/keymap.cpp
++++ b/host/keymap.cpp
+@@ -47,8 +47,8 @@ constexpr Info kInfo[ActionCount] = {
+     {"select", ""},
+     {"roll", "roll: while it is held, the walk keys push the right stick as well, which is God of War's evade roll"},
+     {"rage", "one key that presses L3 and R3 together (God of War's rage)"},
+-    {"help", "a key that shows the key card at once (none by default: F1 opens the quick menu, whose Keys entry shows the card)"},
+-    {"menu", "another key for the quick menu (none by default: F1 opens it; on a controller: hold Select, then press Start, or press the Guide button)"},
++    {"help", "a key that shows the key card at once (none by default: Esc or F1 opens the pause menu, whose Keys entry shows the card)"},
++    {"menu", "another key for the pause menu (none by default: Esc or F1 opens it; on a controller: hold Select, then press Start, or press the Guide button)"},
+ };
+ 
+ constexpr int kScancodes = SDL_NUM_SCANCODES;
+@@ -169,7 +169,7 @@ const char *sharp_2d_word(int sharp) {
+ std::string with_sharp_2d(const std::string &file_text, int sharp) { return with_line(file_text, "sharp2d", std::string("sharp_2d = ") + sharp_2d_word(sharp)); }
+ 
+ bool is_reserved(int input) {
+-    return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
++    return input == SDL_SCANCODE_ESCAPE || input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
+ }
+ 
+ Config defaults() {
+@@ -188,7 +188,7 @@ Config defaults() {
+     set(R2, {SDL_SCANCODE_R});
+     set(L3, {SDL_SCANCODE_X});
+     set(R3, {SDL_SCANCODE_C});
+-    set(Start, {SDL_SCANCODE_ESCAPE});
++    set(Start, {SDL_SCANCODE_RETURN, SDL_SCANCODE_P});
+     set(Select, {SDL_SCANCODE_TAB, SDL_SCANCODE_BACKSPACE});
+     set(Roll, {SDL_SCANCODE_LCTRL, kMouseX1});
+     set(Rage, {SDL_SCANCODE_V});
+@@ -362,8 +362,8 @@ std::string default_file_text() {
+         "# Keys are written the English way: Space, Enter, Esc, Tab, Left Shift, Left Ctrl, Backspace, Up, Down, A, B, 1, 2, ...\n"
+         "# and mean the place on the keyboard, whatever is printed there: on a German keyboard 'Z' is the key labelled Y.\n"
+         "# Mouse: Left Mouse, Right Mouse, Middle Mouse, Mouse X1 and Mouse X2 (the two side buttons), Wheel Up, Wheel Down.\n"
+-        "# F1, F2, F5, F8, F9 and F11 belong to the program (quick menu, picture look, quick save, quick load, problem report,\n"
+-        "# full screen). On some laptops they need the Fn key: Fn + F1 opens the quick menu.\n"
++        "# Esc opens the pause menu. F1, F2, F5, F8, F9 and F11 belong to the program too (quick menu, picture look, quick save,\n"
++        "# quick load, problem report, full screen). On some laptops the F keys need Fn: Fn + F1 opens the quick menu.\n"
+         "# A line that cannot be read is ignored and written to the log (logs folder); the rest still works.\n"
+         "\n";
+     for (int a = 0; a < ActionCount; ++a) {
+diff --git a/host/quickmenu.cpp b/host/quickmenu.cpp
+index 0d16a0c..25a38a0 100644
+--- a/host/quickmenu.cpp
++++ b/host/quickmenu.cpp
+@@ -267,7 +267,7 @@ bool Menu::select_at(int x, int y) {
+ 
+ void Menu::draw_keys(int window_width, int window_height, const Values &values, Picture &out) {
+     static const std::string kTitleText = "Change keys - the game waits", kHint = "Enter / click: change a key     Esc / Circle: back",
+-                             kFixed = "Not usable: F1 F2 F5 F8 F9 F11 (the program's)", kCapture = "Press a key or mouse button... (Esc: cancel)";
++                             kFixed = "Not usable: Esc F1 F2 F5 F8 F9 F11 (the program's)", kCapture = "Press a key or mouse button... (Esc: cancel)";
+     key_rows_ = static_cast<int>(values.key_rows.size());
+     fit();
+     const int n = key_rows_, shown = std::min(n, kVisibleRows);
+@@ -335,7 +335,7 @@ void Menu::draw(int window_width, int window_height, const Values &values, Pictu
+         draw_keys(window_width, window_height, values, out);
+         return;
+     }
+-    static const std::string kTitleText = "Quick menu - the game waits", kHint = "Enter / Cross: OK     F1 / Esc / Circle: back";
++    static const std::string kTitleText = "Pause menu - the game waits", kHint = "Enter / Cross: OK     Esc / F1 / Circle: back";
+     std::string lines[kEntries];
+     std::size_t chars = std::max(kTitleText.size(), kHint.size());
+     for (int i = 0; i < kEntries; ++i) {
+diff --git a/host/window.cpp b/host/window.cpp
+index 730fa4f..5669f8d 100644
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -1175,8 +1175,8 @@ bool menu_pointer_select() {
+ bool menu_event(const SDL_Event &e) {
+     using quickmenu::Command;
+     if (!g_menu.is_open()) {
+-        if (e.type == SDL_KEYDOWN && !e.key.repeat && is_menu_key(e.key.keysym.scancode)) {
+-            open_menu((std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode)).c_str());
++        if (e.type == SDL_KEYDOWN && !e.key.repeat && (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE || is_menu_key(e.key.keysym.scancode))) {
++            open_menu(e.key.keysym.scancode == SDL_SCANCODE_ESCAPE ? "Esc" : (std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode)).c_str());
+             return true;
+         }
+         if (e.type == SDL_CONTROLLERBUTTONDOWN) {
+@@ -1205,7 +1205,7 @@ bool menu_event(const SDL_Event &e) {
+     switch (e.type) {
+     case SDL_KEYDOWN: {
+         const SDL_Scancode k = e.key.keysym.scancode;
+-        if (!e.key.repeat && is_menu_key(k)) {
++        if (!e.key.repeat && k != SDL_SCANCODE_ESCAPE && is_menu_key(k)) {
+             close_menu("its key");
+             return true;
+         }

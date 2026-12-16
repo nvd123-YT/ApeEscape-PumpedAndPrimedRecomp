@@ -1,0 +1,99 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Ape Escape: Pumped & Primed Recomp",
+  "repo": "nvd123-YT/ApeEscape-PumpedAndPrimedRecomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your disc image (.iso) of the USA release, serial SLUS-21096 (SLUS_210.96).",
+      "formats": [{ "type": "file", "extensions": ["iso"] }],
+      "check": { "iso9660": "SLUS_210.96" }
+    }
+  ],
+  "start": {
+    "program": [
+      "ApeEscape-PumpedAndPrimed.exe",
+      "Ape Escape Pumped and Primed.app/Contents/MacOS/ApeEscapePumpedAndPrimed",
+      "ApeEscape-PumpedAndPrimed.sh"
+    ],
+    "args": ["--iso", "{input:game}"]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/keys.ini" }],
+      "new": {
+        "scale": "1",
+        "look": "sharp_edges",
+        "sharp_2d": "sharp"
+      }
+    }
+  ],
+  "folders": {
+    "saves": [{ "path": "{data}/states" }, { "path": "{data}/memorycard.ps2" }],
+    "logs": [{ "path": "{data}/logs" }],
+    "mods": [{ "path": "{data}/textures" }]
+  },
+  "exit_codes": { "0": "ok" },
+  "settings": [
+    {
+      "id": "resolution",
+      "label": "Resolution",
+      "help": "The inner resolution: 1x is the console's own, 4x is 4K. Higher values need a faster graphics card.",
+      "choices": [
+        { "label": "1x (480p)", "set": { "scale": "1" } },
+        { "label": "2x (720p)", "set": { "scale": "2" } },
+        { "label": "3x (1080p)", "set": { "scale": "3" } },
+        { "label": "4x (4K)", "set": { "scale": "4" } }
+      ],
+      "defaults": { "scale": "1" }
+    },
+    {
+      "id": "look",
+      "label": "Picture look",
+      "help": "How the picture is enlarged to the window.",
+      "choices": [
+        { "label": "Crisp", "set": { "look": "crisp" } },
+        { "label": "Crisp + smooth edges", "set": { "look": "crisp_edges" } },
+        { "label": "Soft", "set": { "look": "soft" } },
+        { "label": "Soft + smooth edges", "set": { "look": "soft_edges" } },
+        { "label": "Sharp", "set": { "look": "sharp" } },
+        { "label": "Sharp + smooth edges", "set": { "look": "sharp_edges" } }
+      ],
+      "defaults": { "look": "sharp_edges" }
+    },
+    {
+      "id": "sharp_2d",
+      "label": "Text and menus",
+      "help": "How text, icons and menus drawn at the console's own size are filtered when the inner resolution is above 1x. Used at the next start.",
+      "choices": [
+        { "label": "Soft", "set": { "sharp_2d": "soft" } },
+        { "label": "Sharp", "set": { "sharp_2d": "sharp" } },
+        { "label": "Sharpest", "set": { "sharp_2d": "sharpest" } }
+      ],
+      "defaults": { "sharp_2d": "sharp" }
+    },
+    {
+      "id": "widescreen",
+      "label": "Widescreen",
+      "help": "16:9 picture. Off shows the original 4:3 shape.",
+      "in": "args",
+      "choices": [
+        { "label": "16:9", "args": [] },
+        { "label": "4:3", "args": ["--no-widescreen"] }
+      ]
+    }
+  ],
+  "actions": [
+    { "id": "mods", "label": "Open Mods Folder", "help": "Put texture override PNG files here, with textures_index.tsv from a texture dump.", "open": "mods" },
+    { "id": "saves", "label": "Open Saves Folder", "open": "saves" },
+    { "id": "logs", "label": "Open Logs Folder", "open": "logs" }
+  ],
+  "system": {
+    "windows": { "version": "10", "graphics": { "d3d12": "1.0" } },
+    "linux": { "glibc": "2.39", "graphics": { "vulkan": "1.1" } },
+    "macos": { "version": "13", "graphics": { "metal": "2.0" } }
+  }
+}

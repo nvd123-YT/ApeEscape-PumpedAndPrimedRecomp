@@ -1,0 +1,432 @@
+name: "Ape Escape: Pumped & Primed - Native Builds"
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ape-recomp-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-probe:
+    name: Build Linux package and native inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      UPSTREAM_COMMIT: 841a53b29175dbf2d118addd7a65ae274e521634
+    steps:
+      - name: Check out project files
+        uses: actions/checkout@v4
+
+      - name: Check required secret
+        env:
+          GAME_ASSETS_LINK: ${{ secrets.GAME_ASSETS_LINK }}
+        shell: bash
+        run: |
+          if [[ -z "${GAME_ASSETS_LINK:-}" ]]; then
+            echo "::error::The GAME_ASSETS_LINK Actions secret is missing in this repository."
+            exit 1
+          fi
+          printf '::add-mask::%s\n' "$GAME_ASSETS_LINK"
+
+      - name: Install build, MEGA download, and CHD tools
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            build-essential clang cmake ninja-build python3 git \
+            megatools mame-tools pkg-config \
+            libsdl2-dev libvulkan-dev libx11-dev libxrandr-dev \
+            libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev
+
+      - name: Download private CHD from MEGA
+        env:
+          GAME_ASSETS_LINK: ${{ secrets.GAME_ASSETS_LINK }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          download_dir="$RUNNER_TEMP/private-game"
+          mkdir -m 700 -p "$download_dir"
+          url_file="$RUNNER_TEMP/mega-link.txt"
+          chmod 600 "$url_file" 2>/dev/null || true
+          python3 - "$url_file" <<'PY'
+          import os, re, sys
+          raw = os.environ["GAME_ASSETS_LINK"].strip()
+          if not raw:
+              raise SystemExit("GAME_ASSETS_LINK is empty")
+          modern = re.search(r"https?://mega\.nz/file/([^/#?]+)#([^&\s]+)", raw)
+          if modern:
+              link = f"https://mega.co.nz/#!{modern.group(1)}!{modern.group(2)}"
+          else:
+              old = re.search(r"https?://(?:www\.)?mega\.(?:nz|co\.nz)/#!([^!/?#]+)!([^&\s]+)", raw)
+              if old:
+                  link = f"https://mega.co.nz/#!{old.group(1)}!{old.group(2)}"
+              else:
+                  raise SystemExit("The secret must be a public MEGA file link (not a folder link)")
+          with open(sys.argv[1], "w", encoding="utf-8") as f:
+              f.write(link)
+          os.chmod(sys.argv[1], 0o600)
+          PY
+          MEGA_URL="$(cat "$url_file")"
+          if ! megadl --no-progress --path "$download_dir" "$MEGA_URL" >"$RUNNER_TEMP/mega-download.log" 2>&1; then
+            echo "::error::MEGA download failed. Check that the share link is valid and its transfer quota is available."
+            tail -n 25 "$RUNNER_TEMP/mega-download.log" || true
+            exit 1
+          fi
+          rm -f "$url_file"
+          mapfile -t chds < <(find "$download_dir" -type f -iname '*.chd' -size +1M)
+          if [[ "${#chds[@]}" -ne 1 ]]; then
+            echo "::error::Expected exactly one downloaded CHD file; found ${#chds[@]}."
+            find "$download_dir" -maxdepth 2 -type f -printf '%f (%s bytes)\n' || true
+            exit 1
+          fi
+          mv "${chds[0]}" "$RUNNER_TEMP/pumped-primed.chd"
+          chmod 600 "$RUNNER_TEMP/pumped-primed.chd"
+          echo "Private CHD downloaded (size: $(stat -c '%s' "$RUNNER_TEMP/pumped-primed.chd") bytes)."
+
+      - name: Convert CHD to ISO
+        shell: bash
+        run: |
+          set -euo pipefail
+          chdman info -i "$RUNNER_TEMP/pumped-primed.chd" > "$RUNNER_TEMP/chd-info.txt"
+          cat "$RUNNER_TEMP/chd-info.txt"
+          unit_size="$(sed -nE 's/^Unit Size:[[:space:]]*([0-9,]+).*/\1/p' "$RUNNER_TEMP/chd-info.txt" | head -1 | tr -d ',')"
+          case "$unit_size" in
+            2048)
+              chdman extractdvd -i "$RUNNER_TEMP/pumped-primed.chd" -o "$RUNNER_TEMP/pumped-primed.iso" >"$RUNNER_TEMP/chd-extract.log" 2>&1 || { tail -n 40 "$RUNNER_TEMP/chd-extract.log"; exit 1; }
+              ;;
+            2448|2352)
+              chdman extractcd -i "$RUNNER_TEMP/pumped-primed.chd" -o "$RUNNER_TEMP/pumped-primed.cue" >"$RUNNER_TEMP/chd-extract.log" 2>&1 || { tail -n 40 "$RUNNER_TEMP/chd-extract.log"; exit 1; }
+              python3 - "$RUNNER_TEMP/pumped-primed.cue" "$RUNNER_TEMP/pumped-primed.iso" <<'PY'
+          from pathlib import Path
+          import re, sys
+          cue = Path(sys.argv[1]); iso = Path(sys.argv[2])
+          text = cue.read_text(errors="replace")
+          files = re.findall(r'^\s*FILE\s+"([^"]+)"\s+BINARY\s*$', text, re.I | re.M)
+          tracks = re.findall(r'^\s*TRACK\s+\d+\s+(\S+)', text, re.I | re.M)
+          if len(files) != 1 or len(tracks) != 1:
+              raise SystemExit(f"Expected one data track/file in CUE; found {len(files)} file(s), {len(tracks)} track(s).")
+          mode = tracks[0].upper()
+          source = (cue.parent / files[0]).resolve()
+          idx = re.search(r'^\s*INDEX\s+01\s+(\d{2}):(\d{2}):(\d{2})\s*$', text, re.I | re.M)
+          if not idx:
+              raise SystemExit("CUE has no INDEX 01 timestamp.")
+          start_frame = (int(idx.group(1)) * 60 + int(idx.group(2))) * 75 + int(idx.group(3))
+          if mode == "MODE1/2048":
+              with source.open("rb") as src, iso.open("wb") as dst:
+                  src.seek(start_frame * 2048)
+                  while True:
+                      block = src.read(4 * 1024 * 1024)
+                      if not block:
+                          break
+                      dst.write(block)
+          elif mode == "MODE1/2352":
+              sector_size, data_offset, data_size = 2352, 16, 2048
+              size = source.stat().st_size
+              if size % sector_size:
+                  raise SystemExit("Raw MODE1 binary size is not divisible by 2352.")
+              sectors = size // sector_size
+              with source.open("rb") as src, iso.open("wb") as dst:
+                  src.seek(start_frame * sector_size)
+                  for sector_num in range(start_frame, sectors):
+                      raw = src.read(sector_size)
+                      if len(raw) != sector_size:
+                          raise SystemExit("Short raw sector.")
+                      dst.write(raw[data_offset:data_offset + data_size])
+          else:
+              raise SystemExit(f"Unsupported first-track mode {mode!r}")
+          PY
+              ;;
+            *)
+              echo "::error::Unsupported CHD unit size '$unit_size'."
+              exit 1
+              ;;
+          esac
+          test -s "$RUNNER_TEMP/pumped-primed.iso"
+          chmod 600 "$RUNNER_TEMP/pumped-primed.iso"
+          rm -f "$RUNNER_TEMP/pumped-primed.chd" "$RUNNER_TEMP/pumped-primed.cue" "$RUNNER_TEMP/pumped-primed.bin"
+          echo "Disc image normalized to ISO9660 (size: $(stat -c '%s' "$RUNNER_TEMP/pumped-primed.iso") bytes)."
+
+      - name: Fetch pinned PS2 Native Recomp toolchain and apply patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none https://github.com/exoteric33/ps2-native-recomp.git "$RUNNER_TEMP/ps2-native-recomp"
+          git -C "$RUNNER_TEMP/ps2-native-recomp" checkout "$UPSTREAM_COMMIT"
+          git -C "$RUNNER_TEMP/ps2-native-recomp" apply "$GITHUB_WORKSPACE/patches/0001-esc-pause-menu.patch"
+          echo "Using upstream commit $UPSTREAM_COMMIT with project patch."
+
+      - name: Recompile game (native, widescreen)
+        shell: bash
+        run: |
+          set -uo pipefail
+          cd "$RUNNER_TEMP/ps2-native-recomp"
+          if ! PS2_JOBS=3 bash scripts/port.sh apepumped "$RUNNER_TEMP/pumped-primed.iso" \
+              --native-only --widescreen --frames 1800 --rounds 3 2>&1 | tee "$RUNNER_TEMP/recomp.log"; then
+            tail -n 100 "$RUNNER_TEMP/recomp.log" || true
+            exit 1
+          fi
+          test -x build/native-apepumped/ps2run
+          test -s generated/apepumped/table.cpp
+
+      - name: Smoke test runner (headless, 120 frames)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/ps2-native-recomp"
+          mkdir -p "$RUNNER_TEMP/smoke"
+          build/native-apepumped/ps2run games/apepumped/disc/SLUS_210.96 \
+            --disc "$RUNNER_TEMP/pumped-primed.iso" --widescreen \
+            --memcard "$RUNNER_TEMP/smoke/smoke.ps2" \
+            --frames 120 --frames-dir "$RUNNER_TEMP/smoke" --frame-every 60 > "$RUNNER_TEMP/smoke.log" 2>&1
+          test -n "$(find "$RUNNER_TEMP/smoke" -name 'frame_*.ppm' | head -1)"
+          grep -q 'frame limit reached' "$RUNNER_TEMP/smoke.log"
+          echo "Runner smoke test passed: $(find "$RUNNER_TEMP/smoke" -name 'frame_*.ppm' | wc -l) frame(s) drawn."
+
+      - name: Package Linux build and test the package
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/package-linux.sh" \
+            "$RUNNER_TEMP/ps2-native-recomp" "$RUNNER_TEMP/ps2-native-recomp/build/native-apepumped" "$RUNNER_TEMP/dist" apepumped
+          mkdir -p "$RUNNER_TEMP/linux-pkg-test"
+          tar -xzf "$RUNNER_TEMP/dist/ApeEscape-PumpedAndPrimed-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/linux-pkg-test"
+          pkg="$RUNNER_TEMP/linux-pkg-test/Ape Escape Pumped and Primed"
+          test -x "$pkg/ps2run"
+          test -x "$pkg/ApeEscape-PumpedAndPrimed.sh"
+          test -s "$pkg/libSDL2-2.0.so.0"
+          test -s "$pkg/recomplauncher.json"
+          bash "$pkg/ApeEscape-PumpedAndPrimed.sh" --iso "$RUNNER_TEMP/pumped-primed.iso" --data "$RUNNER_TEMP/linux-data" --dry-run > "$RUNNER_TEMP/linux-dry.txt"
+          grep -q -- '--widescreen' "$RUNNER_TEMP/linux-dry.txt"
+          LD_LIBRARY_PATH="$pkg" "$pkg/ps2run" "$pkg/SLUS_210.96" \
+            --disc "$RUNNER_TEMP/pumped-primed.iso" --widescreen \
+            --memcard "$RUNNER_TEMP/linux-pkg-test/smoke.ps2" \
+            --frames 120 --frames-dir "$RUNNER_TEMP/linux-pkg-test/shots" --frame-every 60 > "$RUNNER_TEMP/linux-pkg-test/run.log" 2>&1
+          test -n "$(find "$RUNNER_TEMP/linux-pkg-test/shots" -name 'frame_*.ppm' | head -1)"
+          grep -q 'frame limit reached' "$RUNNER_TEMP/linux-pkg-test/run.log"
+          echo "Linux package test passed."
+
+      - name: Upload Linux package
+        uses: actions/upload-artifact@v4
+        with:
+          name: pumped-primed-linux-app
+          path: ${{ runner.temp }}/dist/ApeEscape-PumpedAndPrimed-linux-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Prepare native build inputs for macOS and Windows
+        shell: bash
+        if: success()
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/ps2-native-recomp"
+          rm -f "$src/games/apepumped/disc.iso"
+          rm -rf "$src/.git" "$src/build" "$src/tools" "$src/third_party/wgpu-native" "$src/third_party/dxc"
+          rm -rf "$src/games/apepumped/shots" "$src/games/apepumped/ee-live" "$src/games/apepumped/vu1-live"
+          rm -f "$src/games/apepumped/explore_ram.bin" "$src/games/apepumped/explore.ps2" "$src/games/apepumped/explore.ps2.lock" \
+                "$src/games/apepumped/explore.log" "$src/games/apepumped/misses.txt"
+          tar -czf "$RUNNER_TEMP/apepumped-desktop-input.tar.gz" -C "$RUNNER_TEMP" ps2-native-recomp
+          echo "Native build inputs prepared."
+
+      - name: Upload native build inputs
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: apepumped-desktop-input
+          path: ${{ runner.temp }}/apepumped-desktop-input.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  build-macos:
+    name: Build macOS app (Metal)
+    needs: native-probe
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Check out project files
+        uses: actions/checkout@v4
+
+      - name: Download native build inputs
+        uses: actions/download-artifact@v4
+        with:
+          name: apepumped-desktop-input
+          path: ${{ runner.temp }}/desktop-input
+
+      - name: Install native macOS dependencies
+        shell: bash
+        run: brew install cmake ninja sdl2
+
+      - name: Unpack native inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/desktop-source"
+          tar -xzf "$RUNNER_TEMP/desktop-input/apepumped-desktop-input.tar.gz" -C "$RUNNER_TEMP/desktop-source"
+
+      - name: Build native runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/desktop-source/ps2-native-recomp"
+          "$src/scripts/fetch_wgpu.sh" v29.0.1.1
+          build="$src/build/native-apepumped"
+          cmake -S "$src" -B "$build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSDL2_DIR="$(brew --prefix sdl2)/lib/cmake/SDL2" \
+            -DPS2_GENERATED="$src/generated/apepumped" \
+            -DPS2_WGPU_DIR="$src/third_party/wgpu-native" \
+            -DPS2_REQUIRE_SDL2=ON
+          cmake --build "$build" --target ps2run --parallel 3
+          test -x "$build/ps2run"
+
+      - name: Package macOS app and test launcher
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/desktop-source/ps2-native-recomp"
+          bash "$GITHUB_WORKSPACE/scripts/package-macos.sh" "$src" "$src/build/native-apepumped" "$RUNNER_TEMP/dist" apepumped
+          app="$RUNNER_TEMP/dist/Ape Escape Pumped and Primed.app"
+          test -x "$app/Contents/MacOS/ApeEscapePumpedAndPrimed"
+          test -x "$app/Contents/Resources/Game/ps2run"
+          test -s "$app/Contents/Resources/Game/SLUS_210.96"
+          test -s "$app/Contents/Resources/Game/recomplauncher.json"
+          "$app/Contents/MacOS/ApeEscapePumpedAndPrimed" --iso "$RUNNER_TEMP/fake.iso" --data "$RUNNER_TEMP/mac-data" --dry-run > "$RUNNER_TEMP/mac-dry.txt"
+          grep -q -- '--widescreen' "$RUNNER_TEMP/mac-dry.txt"
+          grep -q -- '--window' "$RUNNER_TEMP/mac-dry.txt"
+          echo "macOS package launcher test passed."
+
+      - name: Upload macOS package
+        uses: actions/upload-artifact@v4
+        with:
+          name: pumped-primed-macos-app
+          path: ${{ runner.temp }}/dist/ApeEscape-PumpedAndPrimed-macOS.dmg
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  build-windows:
+    name: Build Windows app (Win32)
+    needs: native-probe
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out project files
+        uses: actions/checkout@v4
+
+      - name: Download native build inputs
+        uses: actions/download-artifact@v4
+        with:
+          name: apepumped-desktop-input
+          path: ${{ runner.temp }}\desktop-input
+
+      - name: Set up MSYS2 UCRT64 and SDL2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            base-devel
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-SDL2
+            zip
+
+      - name: Unpack native inputs
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          TEMP="$(cygpath -u "$RUNNER_TEMP")"
+          mkdir -p "$TEMP/desktop-source"
+          tar -xzf "$TEMP/desktop-input/apepumped-desktop-input.tar.gz" -C "$TEMP/desktop-source"
+
+      - name: Build native runner
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          TEMP="$(cygpath -u "$RUNNER_TEMP")"
+          src="$TEMP/desktop-source/ps2-native-recomp"
+          mkdir -p "$src/third_party/wgpu-native"
+          curl -fsSL "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-windows-x86_64-gnu-release.zip" -o "$TEMP/wgpu-windows.zip"
+          unzip -q "$TEMP/wgpu-windows.zip" -d "$src/third_party/wgpu-native"
+          build="$src/build/native-apepumped"
+          cmake -S "$src" -B "$build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER="$MINGW_PREFIX/bin/g++.exe" \
+            -DCMAKE_EXE_LINKER_FLAGS="-static -static-libgcc -static-libstdc++" \
+            -DCMAKE_PREFIX_PATH="$MINGW_PREFIX" \
+            -DPS2_GENERATED="$src/generated/apepumped" \
+            -DPS2_WGPU_DIR="$src/third_party/wgpu-native" \
+            -DPS2_REQUIRE_SDL2=ON
+          cmake --build "$build" --target ps2run --parallel 2
+          test -f "$build/ps2run.exe"
+          cp "$MINGW_PREFIX/bin/SDL2.dll" "$build/SDL2.dll"
+          set +e
+          "$build/ps2run.exe" > "$TEMP/win-usage.txt" 2>&1
+          set -e
+          grep -q 'usage: ps2run' "$TEMP/win-usage.txt"
+          echo "Windows runner loads and prints usage."
+
+      - name: Package Windows app and test launcher
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          TEMP="$(cygpath -u "$RUNNER_TEMP")"
+          WS="$(cygpath -u "$GITHUB_WORKSPACE")"
+          src="$TEMP/desktop-source/ps2-native-recomp"
+          build="$src/build/native-apepumped"
+          stage="$TEMP/windows-package/Ape Escape Pumped and Primed"
+          mkdir -p "$stage"
+          cp "$build/ps2run.exe" "$stage/ps2run.exe"
+          cp "$src/games/apepumped/disc/SLUS_210.96" "$stage/SLUS_210.96"
+          cp "$MINGW_PREFIX/bin/SDL2.dll" "$stage/SDL2.dll"
+          cp "$WS/recomplauncher.json" "$stage/recomplauncher.json"
+          cp "$WS/README.md" "$stage/README.md"
+          "$MINGW_PREFIX/bin/g++.exe" -std=c++20 -O2 -municode -mwindows \
+            -static -static-libgcc -static-libstdc++ \
+            "$WS/packaging/windows_launcher.cpp" -o "$stage/ApeEscape-PumpedAndPrimed.exe" \
+            -lcomdlg32 -luser32 -lshell32
+          test -f "$stage/ApeEscape-PumpedAndPrimed.exe"
+          "$stage/ApeEscape-PumpedAndPrimed.exe" --iso "$TEMP/fake.iso" --data "$TEMP/win-data" --dry-run
+          test -f "$TEMP/win-data/launch_command.txt"
+          grep -q -- '--widescreen' "$TEMP/win-data/launch_command.txt"
+          grep -q -- '--window' "$TEMP/win-data/launch_command.txt"
+          grep -q 'ps2run.exe' "$TEMP/win-data/launch_command.txt"
+          mkdir -p "$TEMP/windows-package"
+          (cd "$TEMP/windows-package" && zip -0 -r "$TEMP/ApeEscape-PumpedAndPrimed-Windows.zip" "Ape Escape Pumped and Primed")
+          echo "Windows package launcher test passed."
+
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: pumped-primed-windows-app
+          path: ${{ runner.temp }}\ApeEscape-PumpedAndPrimed-Windows.zip
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  release:
+    name: Publish GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [native-probe, build-macos, build-windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/**/*
+          generate_release_notes: true
