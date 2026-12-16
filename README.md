@@ -22,9 +22,9 @@ The game boots, reaches the title screen and plays in a window on macOS. The Lin
 
 Releases contain one package per system. Each package includes the pre-built game runner, the launcher, `SLUS_210.96`, SDL2 and `recomplauncher.json`. You must supply your own ISO dump of the USA disc.
 
-- **Windows:** `ApeEscape-PumpedAndPrimed-Windows.zip` — extract and run `ApeEscape-PumpedAndPrimed.exe`.
-- **macOS:** `ApeEscape-PumpedAndPrimed-macOS.dmg` — open and copy `Ape Escape Pumped and Primed.app` to Applications.
-- **Linux:** `ApeEscape-PumpedAndPrimed-linux-x86_64.tar.gz` — extract and run `ApeEscape-PumpedAndPrimed.sh`.
+- **Windows:** `ApeEscape-PumpedAndPrimed-Windows-x64.zip` — extract and run `ApeEscape-PumpedAndPrimed.exe`.
+- **macOS (Apple Silicon):** `ApeEscape-PumpedAndPrimed-macOS-arm64.zip` — unzip and move `Ape Escape Pumped and Primed.app` to Applications. A `.dmg` with the same app is also in the release.
+- **Linux:** `ApeEscape-PumpedAndPrimed-Linux-x64.tar.gz` — extract and run `ApeEscape-PumpedAndPrimed.sh`.
 
 The launcher asks for your ISO the first time and remembers it. Saves, quick states, `keys.ini`, logs and the `textures` mods folder live in the user data folder:
 
@@ -44,7 +44,7 @@ Requirements: Bash 4+, Git, CMake, Ninja, Python 3, a C++20 compiler and SDL2 (`
 bash scripts/build-local.sh "/path/to/Ape Escape - Pumped & Primed (USA).iso"
 ```
 
-On macOS this makes `dist/Ape Escape Pumped and Primed.app` and `dist/ApeEscape-PumpedAndPrimed-macOS.dmg`. On Linux it makes `dist/ApeEscape-PumpedAndPrimed-linux-x86_64.tar.gz`. The script needs about 2 GB of disk space and 10 to 20 minutes.
+On macOS this makes `dist/Ape Escape Pumped and Primed.app`, `dist/ApeEscape-PumpedAndPrimed-macOS-<arch>.zip` and `.dmg`. On Linux it makes `dist/ApeEscape-PumpedAndPrimed-Linux-x64.tar.gz`. The script needs about 2 GB of disk space and 10 to 20 minutes.
 
 The GitHub Actions workflow does the same on Ubuntu, macOS and Windows runners. It downloads the private CHD from the `GAME_ASSETS_LINK` secret, converts it to ISO, builds the game, smoke-tests the packages and uploads them. Pushing a tag like `v1.0.0` creates a GitHub release with all three packages.
 

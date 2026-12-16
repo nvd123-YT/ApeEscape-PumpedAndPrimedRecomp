@@ -196,7 +196,7 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/package-linux.sh" \
             "$RUNNER_TEMP/ps2-native-recomp" "$RUNNER_TEMP/ps2-native-recomp/build/native-apepumped" "$RUNNER_TEMP/dist" apepumped
           mkdir -p "$RUNNER_TEMP/linux-pkg-test"
-          tar -xzf "$RUNNER_TEMP/dist/ApeEscape-PumpedAndPrimed-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/linux-pkg-test"
+          tar -xzf "$RUNNER_TEMP/dist/ApeEscape-PumpedAndPrimed-Linux-x64.tar.gz" -C "$RUNNER_TEMP/linux-pkg-test"
           pkg="$RUNNER_TEMP/linux-pkg-test/Ape Escape Pumped and Primed"
           test -x "$pkg/ps2run"
           test -x "$pkg/ApeEscape-PumpedAndPrimed.sh"
@@ -217,7 +217,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pumped-primed-linux-app
-          path: ${{ runner.temp }}/dist/ApeEscape-PumpedAndPrimed-linux-x86_64.tar.gz
+          path: ${{ runner.temp }}/dist/ApeEscape-PumpedAndPrimed-Linux-x64.tar.gz
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -302,13 +302,20 @@ jobs:
           "$app/Contents/MacOS/ApeEscapePumpedAndPrimed" --iso "$RUNNER_TEMP/fake.iso" --data "$RUNNER_TEMP/mac-data" --dry-run > "$RUNNER_TEMP/mac-dry.txt"
           grep -q -- '--widescreen' "$RUNNER_TEMP/mac-dry.txt"
           grep -q -- '--window' "$RUNNER_TEMP/mac-dry.txt"
+          zip="$RUNNER_TEMP/dist/ApeEscape-PumpedAndPrimed-macOS-arm64.zip"
+          test -s "$zip"
+          test -s "$RUNNER_TEMP/dist/ApeEscape-PumpedAndPrimed-macOS-arm64.dmg"
+          unzip -l "$zip" | grep -q 'Ape Escape Pumped and Primed.app/Contents/MacOS/ApeEscapePumpedAndPrimed'
+          unzip -l "$zip" | grep -q ' recomplauncher.json'
           echo "macOS package launcher test passed."
 
       - name: Upload macOS package
         uses: actions/upload-artifact@v4
         with:
           name: pumped-primed-macos-app
-          path: ${{ runner.temp }}/dist/ApeEscape-PumpedAndPrimed-macOS.dmg
+          path: |
+            ${{ runner.temp }}/dist/ApeEscape-PumpedAndPrimed-macOS-arm64.zip
+            ${{ runner.temp }}/dist/ApeEscape-PumpedAndPrimed-macOS-arm64.dmg
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -328,56 +335,42 @@ jobs:
           name: apepumped-desktop-input
           path: ${{ runner.temp }}\desktop-input
 
-      - name: Set up MSYS2 UCRT64 and SDL2
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-          install: >-
-            base-devel
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-cmake
-            mingw-w64-ucrt-x86_64-ninja
-            mingw-w64-ucrt-x86_64-SDL2
-            zip
-
       - name: Unpack native inputs
-        shell: msys2 {0}
+        shell: bash
         run: |
           set -euo pipefail
           TEMP="$(cygpath -u "$RUNNER_TEMP")"
           mkdir -p "$TEMP/desktop-source"
           tar -xzf "$TEMP/desktop-input/apepumped-desktop-input.tar.gz" -C "$TEMP/desktop-source"
 
-      - name: Build native runner
-        shell: msys2 {0}
+      - name: Build native runner with portable llvm-mingw
+        shell: bash
         run: |
           set -euo pipefail
           TEMP="$(cygpath -u "$RUNNER_TEMP")"
           src="$TEMP/desktop-source/ps2-native-recomp"
-          mkdir -p "$src/third_party/wgpu-native"
-          curl -fsSL "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-windows-x86_64-gnu-release.zip" -o "$TEMP/wgpu-windows.zip"
-          unzip -q "$TEMP/wgpu-windows.zip" -d "$src/third_party/wgpu-native"
+          cd "$src"
+          bash scripts/setup.sh --native-only
+          . scripts/cxx.sh
           build="$src/build/native-apepumped"
-          cmake -S "$src" -B "$build" -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_CXX_COMPILER="$MINGW_PREFIX/bin/g++.exe" \
-            -DCMAKE_EXE_LINKER_FLAGS="-static -static-libgcc -static-libstdc++" \
-            -DCMAKE_PREFIX_PATH="$MINGW_PREFIX" \
+          cmake -S "$src" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release "${cxx_flags[@]}" \
             -DPS2_GENERATED="$src/generated/apepumped" \
             -DPS2_WGPU_DIR="$src/third_party/wgpu-native" \
             -DPS2_REQUIRE_SDL2=ON
           cmake --build "$build" --target ps2run --parallel 2
           test -f "$build/ps2run.exe"
-          cp "$MINGW_PREFIX/bin/SDL2.dll" "$build/SDL2.dll"
+          test -f "$build/SDL2.dll"
+          objdump="$src/tools/portable/llvm-mingw/bin/llvm-objdump.exe"
+          "$objdump" -p "$build/ps2run.exe" | grep 'DLL Name' | tee "$TEMP/win-dlls.txt"
+          ! grep -qiE 'libwinpthread|libc\+\+|libunwind' "$TEMP/win-dlls.txt"
           set +e
           "$build/ps2run.exe" > "$TEMP/win-usage.txt" 2>&1
           set -e
           grep -q 'usage: ps2run' "$TEMP/win-usage.txt"
-          echo "Windows runner loads and prints usage."
+          echo "Windows runner built and prints usage."
 
       - name: Package Windows app and test launcher
-        shell: msys2 {0}
+        shell: bash
         run: |
           set -euo pipefail
           TEMP="$(cygpath -u "$RUNNER_TEMP")"
@@ -385,31 +378,37 @@ jobs:
           src="$TEMP/desktop-source/ps2-native-recomp"
           build="$src/build/native-apepumped"
           stage="$TEMP/windows-package/Ape Escape Pumped and Primed"
+          rm -rf "$TEMP/windows-package"
           mkdir -p "$stage"
           cp "$build/ps2run.exe" "$stage/ps2run.exe"
+          cp "$build/SDL2.dll" "$stage/SDL2.dll"
           cp "$src/games/apepumped/disc/SLUS_210.96" "$stage/SLUS_210.96"
-          cp "$MINGW_PREFIX/bin/SDL2.dll" "$stage/SDL2.dll"
           cp "$WS/recomplauncher.json" "$stage/recomplauncher.json"
           cp "$WS/README.md" "$stage/README.md"
-          "$MINGW_PREFIX/bin/g++.exe" -std=c++20 -O2 -municode -mwindows \
-            -static -static-libgcc -static-libstdc++ \
+          clangxx="$src/tools/portable/llvm-mingw/bin/clang++.exe"
+          "$clangxx" -std=c++20 -O2 -municode -mwindows -static \
             "$WS/packaging/windows_launcher.cpp" -o "$stage/ApeEscape-PumpedAndPrimed.exe" \
             -lcomdlg32 -luser32 -lshell32
           test -f "$stage/ApeEscape-PumpedAndPrimed.exe"
           "$stage/ApeEscape-PumpedAndPrimed.exe" --iso "$TEMP/fake.iso" --data "$TEMP/win-data" --dry-run
           test -f "$TEMP/win-data/launch_command.txt"
+          cat "$TEMP/win-data/launch_command.txt"
           grep -q -- '--widescreen' "$TEMP/win-data/launch_command.txt"
           grep -q -- '--window' "$TEMP/win-data/launch_command.txt"
           grep -q 'ps2run.exe' "$TEMP/win-data/launch_command.txt"
-          mkdir -p "$TEMP/windows-package"
-          (cd "$TEMP/windows-package" && zip -0 -r "$TEMP/ApeEscape-PumpedAndPrimed-Windows.zip" "Ape Escape Pumped and Primed")
+          zip="$TEMP/ApeEscape-PumpedAndPrimed-Windows-x64.zip"
+          rm -f "$zip"
+          powershell.exe -NoProfile -Command "Compress-Archive -Path '$(cygpath -w "$stage")' -DestinationPath '$(cygpath -w "$zip")' -Force"
+          test -s "$zip"
+          unzip -l "$zip" | grep -q 'Ape Escape Pumped and Primed/recomplauncher.json'
+          unzip -l "$zip" | grep -q 'Ape Escape Pumped and Primed/ApeEscape-PumpedAndPrimed.exe'
           echo "Windows package launcher test passed."
 
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
           name: pumped-primed-windows-app
-          path: ${{ runner.temp }}\ApeEscape-PumpedAndPrimed-Windows.zip
+          path: ${{ runner.temp }}\ApeEscape-PumpedAndPrimed-Windows-x64.zip
           if-no-files-found: error
           retention-days: 14
           compression-level: 0

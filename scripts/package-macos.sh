@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the macOS .app and .dmg from a finished native build.
+# Builds the macOS .app, .zip and .dmg from a finished native build.
 # usage: scripts/package-macos.sh <toolkit-dir> <build-dir> <out-dir> [game-name]
 set -euo pipefail
 
@@ -9,11 +9,12 @@ build="${2:?build dir}"
 out="${3:?output dir}"
 name="${4:-apepumped}"
 
+arch="$(uname -m)"
 app="$out/Ape Escape Pumped and Primed.app"
 game="$app/Contents/Resources/Game"
-stage="$out/dmg-stage"
+stage="$out/mac-stage"
 rm -rf "$app" "$stage"
-mkdir -p "$app/Contents/MacOS" "$game" "$stage"
+mkdir -p "$app/Contents/MacOS" "$game"
 
 cp "$build/ps2run" "$game/ps2run"
 cp "$src/games/$name/disc/SLUS_210.96" "$game/SLUS_210.96"
@@ -22,17 +23,28 @@ cp "$ROOT/recomplauncher.json" "$game/recomplauncher.json"
 sdl_load="$(otool -L "$game/ps2run" | sed -n 's/^[[:space:]]*\(.*libSDL2[^ ]*\.dylib\) (.*$/\1/p' | head -1)"
 test -n "$sdl_load"
 sdl_name="$(basename "$sdl_load")"
-sdl_prefix="${SDL2_PREFIX:-}"
-if [ -z "$sdl_prefix" ] && command -v sdl2-config >/dev/null 2>&1; then sdl_prefix="$(sdl2-config --prefix)"; fi
-if [ -z "$sdl_prefix" ] && command -v brew >/dev/null 2>&1; then sdl_prefix="$(brew --prefix sdl2)"; fi
-if [ -z "$sdl_prefix" ] && [ -d "$HOME/Tools/SDL2-install" ]; then sdl_prefix="$HOME/Tools/SDL2-install"; fi
-test -n "$sdl_prefix"
-sdl_source="$(find "$sdl_prefix/lib" -maxdepth 1 -name "$sdl_name" -type f -print -quit)"
+sdl_source=""
+case "$sdl_load" in
+  /*) if [ -f "$sdl_load" ]; then sdl_source="$sdl_load"; fi ;;
+esac
 if [ -z "$sdl_source" ]; then
-  sdl_source="$(find "$sdl_prefix/lib" -maxdepth 1 -name 'libSDL2*.dylib' -type f -print -quit)"
-  sdl_name="$(basename "$sdl_source")"
+  sdl_prefix="${SDL2_PREFIX:-}"
+  if [ -z "$sdl_prefix" ] && command -v sdl2-config >/dev/null 2>&1; then sdl_prefix="$(sdl2-config --prefix)"; fi
+  if [ -z "$sdl_prefix" ] && command -v brew >/dev/null 2>&1; then sdl_prefix="$(brew --prefix sdl2)"; fi
+  if [ -z "$sdl_prefix" ] && [ -d "$HOME/Tools/SDL2-install" ]; then sdl_prefix="$HOME/Tools/SDL2-install"; fi
+  if [ -n "$sdl_prefix" ] && [ -d "$sdl_prefix/lib" ]; then
+    sdl_source="$(find -L "$sdl_prefix/lib" -maxdepth 1 -name "$sdl_name" -type f -print -quit 2>/dev/null || true)"
+    if [ -z "$sdl_source" ]; then
+      sdl_source="$(find -L "$sdl_prefix/lib" -maxdepth 1 -name 'libSDL2*.dylib' -type f -print -quit 2>/dev/null || true)"
+      if [ -n "$sdl_source" ]; then sdl_name="$(basename "$sdl_source")"; fi
+    fi
+  fi
 fi
-test -f "$sdl_source"
+if [ -z "$sdl_source" ] || [ ! -f "$sdl_source" ]; then
+  echo "SDL2 library ($sdl_name) not found. Set SDL2_PREFIX to the SDL2 install folder." >&2
+  exit 1
+fi
+echo "Bundling SDL2: $sdl_source"
 cp -L "$sdl_source" "$game/$sdl_name"
 install_name_tool -change "$sdl_load" "@executable_path/$sdl_name" "$game/ps2run"
 
@@ -57,11 +69,17 @@ xcrun clang++ -std=c++20 -O2 -fobjc-arc -framework Cocoa "$ROOT/packaging/macos_
 chmod +x "$app/Contents/MacOS/ApeEscapePumpedAndPrimed"
 codesign --force --deep --sign - "$app"
 
+mkdir -p "$stage"
 cp -R "$app" "$stage/"
 cp "$ROOT/recomplauncher.json" "$stage/recomplauncher.json"
 cp "$ROOT/README.md" "$stage/README.md"
-dmg="$out/ApeEscape-PumpedAndPrimed-macOS.dmg"
+
+zip="$out/ApeEscape-PumpedAndPrimed-macOS-$arch.zip"
+rm -f "$zip"
+(cd "$stage" && zip -qry "$zip" "Ape Escape Pumped and Primed.app" recomplauncher.json README.md)
+
+dmg="$out/ApeEscape-PumpedAndPrimed-macOS-$arch.dmg"
 rm -f "$dmg"
 hdiutil create -volname "Ape Escape Pumped and Primed" -srcfolder "$stage" -ov -format UDZO "$dmg" >/dev/null
 rm -rf "$stage"
-echo "macOS package ready: $dmg"
+echo "macOS package ready: $zip and $dmg"

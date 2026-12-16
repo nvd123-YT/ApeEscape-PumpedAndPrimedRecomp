@@ -27,7 +27,7 @@ fi
 test -f "$sdl_source"
 cp -L "$sdl_source" "$stage/libSDL2-2.0.so.0"
 
-tarball="$out/ApeEscape-PumpedAndPrimed-linux-x86_64.tar.gz"
+tarball="$out/ApeEscape-PumpedAndPrimed-Linux-x64.tar.gz"
 rm -f "$tarball"
 tar -czf "$tarball" -C "$out/linux-stage" "Ape Escape Pumped and Primed"
 rm -rf "$out/linux-stage"
