@@ -204,6 +204,7 @@ jobs:
           test -s "$pkg/recomplauncher.json"
           bash "$pkg/ApeEscape-PumpedAndPrimed.sh" --iso "$RUNNER_TEMP/pumped-primed.iso" --data "$RUNNER_TEMP/linux-data" --dry-run > "$RUNNER_TEMP/linux-dry.txt"
           grep -q -- '--widescreen' "$RUNNER_TEMP/linux-dry.txt"
+          mkdir -p "$RUNNER_TEMP/linux-pkg-test/shots"
           LD_LIBRARY_PATH="$pkg" "$pkg/ps2run" "$pkg/SLUS_210.96" \
             --disc "$RUNNER_TEMP/pumped-primed.iso" --widescreen \
             --memcard "$RUNNER_TEMP/linux-pkg-test/smoke.ps2" \
