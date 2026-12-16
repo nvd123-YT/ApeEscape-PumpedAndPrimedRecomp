@@ -350,7 +350,10 @@ jobs:
           TEMP="$(cygpath -u "$RUNNER_TEMP")"
           src="$TEMP/desktop-source/ps2-native-recomp"
           cd "$src"
-          mkdir -p tools/portable
+          mkdir -p "$TEMP/win-bin" "tools/portable"
+          printf '%s\n' '#!/bin/sh' 'dest=.' 'zip=' 'while [ $# -gt 0 ]; do' '  case "$1" in' '    -d) dest="$2"; shift 2 ;;' '    -*) shift ;;' '    *) zip="$1"; shift ;;' '  esac' 'done' 'mkdir -p "$dest"' 'exec /c/Windows/System32/tar.exe -xf "$(cygpath -w "$zip")" -C "$(cygpath -w "$dest")"' > "$TEMP/win-bin/unzip"
+          chmod +x "$TEMP/win-bin/unzip"
+          export PATH="$TEMP/win-bin:$PATH"
           curl -fsSL "https://github.com/mstorsjo/llvm-mingw/releases/download/20260908/llvm-mingw-20260908-ucrt-x86_64.zip" -o "$TEMP/llvm-mingw.zip"
           echo "1bcf74d06b724aeecaa6412ca85f5b26fb1da770e7cdcefa9263c9c5c3ad34b6  $TEMP/llvm-mingw.zip" | sha256sum -c -
           unzip -q "$TEMP/llvm-mingw.zip" -d "$src/tools/portable"
@@ -416,8 +419,10 @@ jobs:
           rm -f "$zip"
           powershell.exe -NoProfile -Command "Compress-Archive -Path '$(cygpath -w "$stage")' -DestinationPath '$(cygpath -w "$zip")' -Force"
           test -s "$zip"
-          unzip -l "$zip" | grep -q 'Ape Escape Pumped and Primed/recomplauncher.json'
-          unzip -l "$zip" | grep -q 'Ape Escape Pumped and Primed/ApeEscape-PumpedAndPrimed.exe'
+          /c/Windows/System32/tar.exe -tf "$(cygpath -w "$zip")" > "$TEMP/win-zip-list.txt"
+          cat "$TEMP/win-zip-list.txt"
+          grep -qE 'Ape Escape Pumped and Primed[\\/]recomplauncher.json' "$TEMP/win-zip-list.txt"
+          grep -qE 'Ape Escape Pumped and Primed[\\/]ApeEscape-PumpedAndPrimed.exe' "$TEMP/win-zip-list.txt"
           echo "Windows package launcher test passed."
 
       - name: Upload Windows package
