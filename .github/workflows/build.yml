@@ -432,7 +432,7 @@ jobs:
           grep -q 'ps2run.exe' "$TEMP/win-data/launch_command.txt"
           zip="$TEMP/ApeEscape-PumpedAndPrimed-Windows-x64.zip"
           rm -f "$zip"
-          powershell.exe -NoProfile -Command "Compress-Archive -Path '$(cygpath -w "$stage")' -DestinationPath '$(cygpath -w "$zip")' -Force"
+          (cd "$TEMP/windows-package" && /c/Windows/System32/tar.exe -a -c -f "$(cygpath -w "$zip")" "Ape Escape Pumped and Primed")
           test -s "$zip"
           /c/Windows/System32/tar.exe -tf "$(cygpath -w "$zip")" > "$TEMP/win-zip-list.txt"
           cat "$TEMP/win-zip-list.txt"
