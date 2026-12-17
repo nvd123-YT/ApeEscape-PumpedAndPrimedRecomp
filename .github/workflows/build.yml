@@ -274,7 +274,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/SDL2-2.32.10.tar.gz" -C "$RUNNER_TEMP"
           cmake -S "$RUNNER_TEMP/SDL2-2.32.10" -B "$RUNNER_TEMP/sdl2-build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl2" \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 -DSDL_TEST=OFF -DSDL_STATIC=OFF
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3 -DSDL_TEST=OFF -DSDL_STATIC=OFF
           cmake --build "$RUNNER_TEMP/sdl2-build" --parallel 3
           cmake --install "$RUNNER_TEMP/sdl2-build"
           test -f "$RUNNER_TEMP/sdl2/lib/libSDL2-2.0.0.dylib"
@@ -295,7 +295,7 @@ jobs:
           build="$src/build/native-apepumped"
           cmake -S "$src" -B "$build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3 \
             -DSDL2_DIR="$RUNNER_TEMP/sdl2/lib/cmake/SDL2" \
             -DPS2_GENERATED="$src/generated/apepumped" \
             -DPS2_WGPU_DIR="$src/third_party/wgpu-native" \

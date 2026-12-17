@@ -64,12 +64,12 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1.0.0</string>
 <key>CFBundleShortVersionString</key><string>1.0.0</string>
-<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>LSMinimumSystemVersion</key><string>13.3</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
 
-xcrun clang++ -std=c++20 -O2 -mmacosx-version-min=13.0 -fobjc-arc -framework Cocoa "$ROOT/packaging/macos_launcher.mm" \
+xcrun clang++ -std=c++20 -O2 -mmacosx-version-min=13.3 -fobjc-arc -framework Cocoa "$ROOT/packaging/macos_launcher.mm" \
   -o "$app/Contents/MacOS/ApeEscapePumpedAndPrimed"
 chmod +x "$app/Contents/MacOS/ApeEscapePumpedAndPrimed"
 codesign --force --deep --sign - "$app"
