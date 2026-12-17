@@ -58,13 +58,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     }
     if (argv) LocalFree(argv);
 
-    wchar_t self[MAX_PATH] = {};
-    const DWORD length = GetModuleFileNameW(nullptr, self, MAX_PATH);
-    if (!length || length >= MAX_PATH) {
+    std::vector<wchar_t> self(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size()));
+    if (!length || length >= self.size()) {
         MessageBoxW(nullptr, L"Could not locate the application folder.", L"Ape Escape: Pumped & Primed", MB_OK | MB_ICONERROR);
         return 1;
     }
-    const std::filesystem::path game_dir = std::filesystem::path(self).parent_path();
+    const std::filesystem::path game_dir = std::filesystem::path(self.data()).parent_path();
 
     std::filesystem::path data;
     if (!data_arg.empty()) data = std::filesystem::absolute(data_arg);

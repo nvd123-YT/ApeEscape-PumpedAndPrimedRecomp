@@ -69,7 +69,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 
-xcrun clang++ -std=c++20 -O2 -fobjc-arc -framework Cocoa "$ROOT/packaging/macos_launcher.mm" \
+xcrun clang++ -std=c++20 -O2 -mmacosx-version-min=13.0 -fobjc-arc -framework Cocoa "$ROOT/packaging/macos_launcher.mm" \
   -o "$app/Contents/MacOS/ApeEscapePumpedAndPrimed"
 chmod +x "$app/Contents/MacOS/ApeEscapePumpedAndPrimed"
 codesign --force --deep --sign - "$app"
